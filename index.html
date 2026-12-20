@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'sha256-7rwmwhH/kJpRGqra6AKfydKE0chl5FfvGDT3jjQsfCo=' 'sha256-G1zwv6pEbBe1+qJHfHtUOfgAVQc8dO3IUFYZiUC0tYI='; style-src 'unsafe-inline'; img-src 'self' data:; frame-src 'self' about:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<link rel="icon" href="data:,">
+<title>研究圖庫｜請先解鎖</title>
+<style>
+:root{font-family:system-ui,"Microsoft JhengHei","PingFang TC",sans-serif;color:#112f46;background:#f4f7f6;font-synthesis:none}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;min-height:100vh;min-height:100dvh}
+#gate{display:grid;min-height:100vh;min-height:100dvh;place-items:center;padding:32px 20px;background:radial-gradient(ellipse at 10% 0%,#dbeee7,transparent 55%),radial-gradient(ellipse at 90% 100%,#dee9f5,transparent 50%)}
+.card{background:white;border:1px solid #d8e4e4;border-radius:22px;box-shadow:0 16px 50px #193b4c0b;width:min(434px,100%);min-width:0;overflow:hidden}
+.top{height:102px;position:relative;overflow:hidden;background:#112f46}
+svg{display:block;width:100%;height:100%}
+.mast{display:flex;align-items:center;gap:9px;color:#d6f6f1;position:absolute;inset:0 auto 0 8%;font-size:.93rem;letter-spacing:.15em}
+.mast svg{width:22px;height:27px}
+.body{padding:29px 8% 22px}
+h1{margin:0;font-size:1.65rem;font-weight:700;letter-spacing:.04em}
+p{font-size:.93rem;line-height:1.75;margin:8px 0 22px;color:#536a79}
+label{display:block;font-size:.92rem;font-weight:650;margin:0 0 8px}
+input,button{width:100%;font:inherit;height:48px;border-radius:9px}
+input{color:#163449;border:1.4px solid #9eb8bf;padding:0 12px;letter-spacing:.025em;min-width:0;background:#fcfdfd;font-size:16px}
+input:focus-visible,button:focus-visible{outline:3px solid #7acdc7;outline-offset:3px}
+button{border:0;background:#00695b;color:white;cursor:pointer;margin-top:16px;line-height:1;font-weight:650;letter-spacing:.05em}
+button:hover{background:#075748}button:disabled{opacity:.6;cursor:progress}
+#state{color:#476573;font-size:.83rem;margin:15px 0 0;line-height:1.6}
+#state.fail{color:#ad351c}
+#viewer{border:0;width:100%;height:100vh;height:100dvh;display:block;background:white}
+</style>
+</head><body>
+<main id="gate">
+<section class="card" aria-labelledby="heading">
+<div class="top">
+<svg viewBox="0 0 430 102" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs><path id="wave" d="M156 108 C260 114 239 34 302 56 S372 88 389 27 S432 -7 472 1" fill="none"/></defs>
+<g fill="none" stroke="#6dd4c1" opacity=".55" stroke-width="1.2">
+<use href="#wave" y="-42"/><use href="#wave" y="-30"/><use href="#wave" y="-18"/><use href="#wave" y="-6"/><use href="#wave" y="6"/><use href="#wave" y="18"/><use href="#wave" y="30"/><use href="#wave" y="42"/><use href="#wave" y="54"/><use href="#wave" y="66"/></g></svg>
+<div class="mast"><svg viewBox="0 0 24 26" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M6 11V8a6 6 0 0112 0v3"/><rect x="2.5" y="11" width="19" height="13" rx="3"/><path d="M12 16v3"/></svg>加密圖庫</div></div>
+<div class="body">
+<h1 id="heading">開啟研究圖庫</h1>
+<p>請貼上密碼檔中的完整一行。重新整理或鎖定後，需再次輸入。</p>
+<form id="unlock" autocomplete="off">
+<label for="secret">圖庫密碼</label>
+<input id="secret" type="password" placeholder="貼上密碼" autocomplete="off" spellcheck="false" autocapitalize="none" required aria-describedby="state">
+<button type="submit" id="go">解鎖圖庫</button>
+</form>
+<p id="state" aria-live="polite" role="status">密碼只在此分頁用來解密，不會傳送給網站。</p>
+<noscript>請啟用 JavaScript 再開啟圖庫。</noscript>
+</div>
+</section></main>
+<iframe title="研究圖庫" id="viewer" hidden referrerpolicy="no-referrer"></iframe>
+<script>
+(()=>{
+'use strict'
+const byId=id=>document.getElementById(id)
+const field=byId('secret'),button=byId('go'),status=byId('state'),frame=byId('viewer'),gate=byId('gate')
+const message=(msg,bad=false)=>{status.textContent=msg;status.classList.toggle('fail',bad)}
+if(!window.isSecureContext||!crypto.subtle||!window.DecompressionStream){
+ button.disabled=true;field.disabled=true
+ message('請在最新版本的瀏覽器中，以 HTTPS 開啟本頁。',true)
+ return
+}
+const request=async name=>{
+ const response=await fetch(name,{method:'GET',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store'})
+ if(!response.ok)throw new TypeError('network')
+ return new Uint8Array(await response.arrayBuffer())
+}
+const open=async(key,cipher,name)=>{
+ const header=new TextEncoder().encode('vault-v1|'+name)
+ const b=await crypto.subtle.decrypt({name:'AES-GCM',iv:cipher.subarray(0,12),additionalData:header,tagLength:128},key,cipher.subarray(12))
+ return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+}
+function close(){
+ delete window.readPlot
+ frame.hidden=true
+ frame.removeAttribute('srcdoc')
+ gate.hidden=false
+ field.value=''
+ document.title='研究圖庫｜請先解鎖'
+ message('圖庫已鎖定。')
+}
+window.closeVault=()=>{close();field.focus()}
+window.addEventListener('pagehide',()=>{if(!frame.hidden)close();field.value=''})
+window.addEventListener('pageshow',e=>{if(e.persisted)close()})
+byId('unlock').addEventListener('submit',async event=>{
+ event.preventDefault()
+ if(button.disabled)return
+ button.disabled=true;field.disabled=true
+ try{
+  message('正在解鎖…')
+  const val=field.value.trim()
+  field.value=''
+  if(!/^[A-Za-z0-9_-]{43}$/.test(val))throw Error('format')
+  const src=atob(val.replace(/-/g,'+').replace(/_/g,'/')+'=')
+  if(btoa(src).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')!==val)throw Error('format')
+  const bytes=Uint8Array.from(src,c=>c.charCodeAt(0))
+  const key=await crypto.subtle.importKey('raw',bytes,{name:'AES-GCM'},false,['decrypt'])
+  bytes.fill(0)
+  const plain=await open(key,await request('app.bin'),'entry')
+  const doc=new TextDecoder('utf-8',{fatal:true}).decode(plain)
+  new Uint8Array(plain).fill(0)
+  const cache=new Map()
+  window.readPlot=async ([file,start,len])=>{
+   if(!/^d[0-9]{3}\.bin$/.test(file)||!Number.isSafeInteger(start)||start<0||!Number.isSafeInteger(len)||len<28)throw Error('item')
+   if(!cache.has(file)){
+    if(cache.size>=2)cache.delete(cache.keys().next().value)
+    cache.set(file,request(file))
+   }
+   try{
+    const data=await cache.get(file)
+    if(start+len>data.length)throw Error('truncated')
+    return await open(key,data.subarray(start,start+len),file+'|'+start)
+   }catch(e){cache.delete(file);throw e}
+  }
+  frame.srcdoc=doc
+  gate.hidden=true;frame.hidden=false
+  document.title='研究圖庫'
+ }catch(error){
+  message(error instanceof TypeError?'載入失敗，請檢查連線再試。':'無法解鎖，請核對密碼是否完整。',true)
+ }finally{
+  field.disabled=false;button.disabled=false
+  if(!gate.hidden)field.focus()
+ }
+})
+})()
+</script>
+</body></html>
