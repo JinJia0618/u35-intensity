@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'sha256-7rwmwhH/kJpRGqra6AKfydKE0chl5FfvGDT3jjQsfCo=' 'sha256-G1zwv6pEbBe1+qJHfHtUOfgAVQc8dO3IUFYZiUC0tYI='; style-src 'unsafe-inline'; img-src 'self' data:; frame-src 'self' about:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'sha256-kI8u0HTSgG/f6tg1ANeY4K3+4RiZ5SQpCiM8GCXeifI=' 'sha256-rRFPonqroXcKiTZt0Zu2VAAfXblKJiF3t2uAF0KS9fs='; style-src 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <link rel="icon" href="data:,">
 <title>研究圖庫｜請先解鎖</title>
 <style>
@@ -29,7 +29,7 @@ button{border:0;background:#00695b;color:white;cursor:pointer;margin-top:16px;li
 button:hover{background:#075748}button:disabled{opacity:.6;cursor:progress}
 #state{color:#476573;font-size:.83rem;margin:15px 0 0;line-height:1.6}
 #state.fail{color:#ad351c}
-#viewer{border:0;width:100%;height:100vh;height:100dvh;display:block;background:white}
+
 </style>
 </head><body>
 <main id="gate">
@@ -47,82 +47,95 @@ button:hover{background:#075748}button:disabled{opacity:.6;cursor:progress}
 <input id="secret" type="password" placeholder="貼上密碼" autocomplete="off" spellcheck="false" autocapitalize="none" required aria-describedby="state">
 <button type="submit" id="go">解鎖圖庫</button>
 </form>
-<p id="state" aria-live="polite" role="status">密碼只在此分頁用來解密，不會傳送給網站。</p>
+<p id="state" aria-live="polite" role="status">密碼只用於這個分頁，解鎖時不會上傳。</p>
 <noscript>請啟用 JavaScript 再開啟圖庫。</noscript>
 </div>
 </section></main>
-<iframe title="研究圖庫" id="viewer" hidden referrerpolicy="no-referrer"></iframe>
+
 <script>
 (()=>{
 'use strict'
 const byId=id=>document.getElementById(id)
-const field=byId('secret'),button=byId('go'),status=byId('state'),frame=byId('viewer'),gate=byId('gate')
-const message=(msg,bad=false)=>{status.textContent=msg;status.classList.toggle('fail',bad)}
+const field=byId('secret'),button=byId('go'),status=byId('state')
+const message=(s,bad=false)=>{status.textContent=s;status.classList.toggle('fail',bad)}
 if(!window.isSecureContext||!crypto.subtle||!window.DecompressionStream){
  button.disabled=true;field.disabled=true
- message('請在最新版本的瀏覽器中，以 HTTPS 開啟本頁。',true)
+ message('請用新版瀏覽器，透過 HTTPS 開啟本頁。',true)
  return
 }
-const request=async name=>{
- const response=await fetch(name,{method:'GET',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store'})
- if(!response.ok)throw new TypeError('network')
- return new Uint8Array(await response.arrayBuffer())
+const pieces=[["a0cf068fa8b938832.bin",3600000,"0cf068fa8b93883286a3d1b7f2f5eecc1b78188afdac1dadd1a4755ddcb8af76"],["adfcadc95d665c0f8.bin",3600000,"dfcadc95d665c0f8865ab339646d1a74d70d339ead2d334b238b467b820ee548"],["acfead65db5eba544.bin",910461,"cfead65db5eba5441a7d1285d0d4138306226f1ff1984524082eeb5994fd58c3"]]
+async function request([file,count,signature]){
+ const resp=await fetch(file,{method:'GET',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'default'})
+ if(!resp.ok)throw new TypeError('asset')
+ const a=new Uint8Array(await resp.arrayBuffer())
+ const actual=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',a)),x=>x.toString(16).padStart(2,'0')).join('')
+ if(a.length!==count||actual!==signature)throw new TypeError('asset')
+ return a
 }
-const open=async(key,cipher,name)=>{
- const header=new TextEncoder().encode('vault-v1|'+name)
- const b=await crypto.subtle.decrypt({name:'AES-GCM',iv:cipher.subarray(0,12),additionalData:header,tagLength:128},key,cipher.subarray(12))
- return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
+async function unseal(code,data){
+ const raw=Uint8Array.from(atob(code.replace(/-/g,'+').replace(/_/g,'/')+'='),ch=>ch.charCodeAt(0))
+ if(btoa(String.fromCharCode(...raw)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')!==code)throw Error('code')
+ const k=await crypto.subtle.importKey('raw',raw,{name:'AES-GCM'},false,['decrypt'])
+ raw.fill(0)
+ const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.subarray(0,12),additionalData:new TextEncoder().encode('vault-v1|entry'),tagLength:128},k,data.subarray(12))
+ const blob=new Blob([plain])
+ new Uint8Array(plain).fill(0)
+ return new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).text()
 }
-function close(){
- delete window.readPlot
- frame.hidden=true
- frame.removeAttribute('srcdoc')
- gate.hidden=false
+let seq=0,open=false
+const idle=()=>{button.disabled=false;field.disabled=false;button.textContent='解鎖圖庫'}
+function clearPage(){
+ ++seq
  field.value=''
  document.title='研究圖庫｜請先解鎖'
- message('圖庫已鎖定。')
+ if(open)document.body.replaceChildren()
+ else idle()
 }
-window.closeVault=()=>{close();field.focus()}
-window.addEventListener('pagehide',()=>{if(!frame.hidden)close();field.value=''})
-window.addEventListener('pageshow',e=>{if(e.persisted)close()})
-byId('unlock').addEventListener('submit',async event=>{
- event.preventDefault()
+function showApp(html){
+ const doc=new DOMParser().parseFromString(html,'text/html')
+ const main=doc.querySelector('script:not([type])'),css=doc.querySelector('style')
+ if(!main||!css||!doc.getElementById('pack')||doc.scripts.length!==2)throw Error('structure')
+ const run=document.createElement('script')
+ run.textContent=main.textContent
+ main.remove()
+ const policy=document.createElement('meta')
+ policy.httpEquiv='Content-Security-Policy'
+ policy.content="connect-src 'none'; form-action 'none'; img-src blob: data:; object-src 'none'; base-uri 'none'"
+ document.head.append(policy)
+ document.querySelector('meta[name=viewport]').content=doc.querySelector('meta[name=viewport]').content
+ document.head.querySelector('style').textContent=css.textContent
+ document.title=doc.title
+ open=true
+ document.body.replaceWith(document.adoptNode(doc.body))
+ document.body.append(run)
+}
+window.closeVault=()=>{clearPage();location.reload()}
+window.addEventListener('pagehide',clearPage)
+window.addEventListener('pageshow',e=>{if(e.persisted&&open)location.reload()})
+byId('unlock').addEventListener('submit',async e=>{
+ e.preventDefault()
  if(button.disabled)return
+ const token=++seq
  button.disabled=true;field.disabled=true
  try{
-  message('正在解鎖…')
-  const val=field.value.trim()
+  const code=field.value.trim()
   field.value=''
-  if(!/^[A-Za-z0-9_-]{43}$/.test(val))throw Error('format')
-  const src=atob(val.replace(/-/g,'+').replace(/_/g,'/')+'=')
-  if(btoa(src).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')!==val)throw Error('format')
-  const bytes=Uint8Array.from(src,c=>c.charCodeAt(0))
-  const key=await crypto.subtle.importKey('raw',bytes,{name:'AES-GCM'},false,['decrypt'])
-  bytes.fill(0)
-  const plain=await open(key,await request('app.bin'),'entry')
-  const doc=new TextDecoder('utf-8',{fatal:true}).decode(plain)
-  new Uint8Array(plain).fill(0)
-  const cache=new Map()
-  window.readPlot=async ([file,start,len])=>{
-   if(!/^d[0-9]{3}\.bin$/.test(file)||!Number.isSafeInteger(start)||start<0||!Number.isSafeInteger(len)||len<28)throw Error('item')
-   if(!cache.has(file)){
-    if(cache.size>=2)cache.delete(cache.keys().next().value)
-    cache.set(file,request(file))
-   }
-   try{
-    const data=await cache.get(file)
-    if(start+len>data.length)throw Error('truncated')
-    return await open(key,data.subarray(start,start+len),file+'|'+start)
-   }catch(e){cache.delete(file);throw e}
-  }
-  frame.srcdoc=doc
-  gate.hidden=true;frame.hidden=false
-  document.title='研究圖庫'
- }catch(error){
-  message(error instanceof TypeError?'載入失敗，請檢查連線再試。':'無法解鎖，請核對密碼是否完整。',true)
+  if(!/^[A-Za-z0-9_-]{43}$/.test(code))throw Error('code')
+  button.textContent='正在開啟…'
+  let finished=0
+  const progress=()=>{if(token===seq)message('正在載入加密圖庫，已完成 '+finished+' / '+pieces.length+'。')}
+  progress()
+  const files=await Promise.all(pieces.map(async it=>{const bytes=await request(it);finished++;progress();return bytes}))
+  if(token!==seq)return
+  message('正在解鎖…')
+  const bytes=new Uint8Array(await new Blob(files).arrayBuffer())
+  const doc=await unseal(code,bytes)
+  if(token!==seq)return
+  showApp(doc)
+ }catch(ex){
+  if(token===seq)message(ex instanceof TypeError?'無法載入完整圖庫，請重新整理後再試。':'無法解鎖，請確認貼上了完整的圖庫密碼。',true)
  }finally{
-  field.disabled=false;button.disabled=false
-  if(!gate.hidden)field.focus()
+  if(token===seq&&!open){idle();field.focus()}
  }
 })
 })()
